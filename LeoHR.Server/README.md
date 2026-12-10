@@ -111,8 +111,8 @@ public interface IPromotionsService
 {
     Task<List<PromotionDto>> GetAllAsync();
     Task<PromotionDto> CreateAsync(CreatePromotionRequest request);
-    Task<PromotionDetailDto?> GetDetailAsync(int id);
-    Task<bool> ToggleStepAsync(int stepId, bool isDone);
+    Task<Result<PromotionDetailDto>> GetDetailAsync(int id);   // NotFoundError for an unknown id
+    Task<Result> ToggleStepAsync(int stepId, bool isDone);
 }
 ```
 
@@ -169,10 +169,10 @@ public class PromotionsController(IPromotionsService service) : ControllerBase
         service.CreateAsync(req);
 
     [HttpGet("{id:int}")]
-    public async Task<IActionResult> GetDetail(int id)
+    public async Task<ActionResult<PromotionDetailDto>> GetDetail(int id)
     {
-        var detail = await service.GetDetailAsync(id);
-        return detail is null ? NotFound() : Ok(detail);
+        Result<PromotionDetailDto> result = await service.GetDetailAsync(id);
+        return result.ToActionResult();   // NotFoundError → 404 (section 11)
     }
 }
 ```
@@ -288,26 +288,27 @@ Suppose you need `POST /api/promotions/{id}/approve`.
 
 1. **Add method to interface** `Features/Promotions/IPromotionsService.cs`:
     ```csharp
-    Task<bool> ApproveAsync(int id, string approverComment);
+    Task<Result> ApproveAsync(int id, string approverComment);
     ```
 2. **Implement** in `PromotionsService.cs`:
     ```csharp
-    public async Task<bool> ApproveAsync(int id, string approverComment)
+    public async Task<Result> ApproveAsync(int id, string approverComment)
     {
         var p = await db.Promotions.FindAsync(id);
-        if (p is null) return false;
+        if (p is null) return Result.Fail(new NotFoundError("Promotion", id));
         p.Approve(approverComment);
         await db.SaveChangesAsync();
-        return true;
+        return Result.Ok();
     }
     ```
-3. **Add controller action** in `PromotionsController.cs`:
+3. **Add controller action** in `PromotionsController.cs` (plus `[Authorize(Policy = ...)]` if it needs more than the
+   controller's policy):
     ```csharp
     [HttpPost("{id:int}/approve")]
-    public async Task<IActionResult> Approve(int id, [FromBody] ApprovePromotionRequest req)
+    public async Task<ActionResult> Approve(int id, [FromBody] ApprovePromotionRequest req)
     {
-        var ok = await service.ApproveAsync(id, req.Comment);
-        return ok ? NoContent() : NotFound();
+        Result result = await service.ApproveAsync(id, req.Comment);
+        return result.ToActionResult();   // 204, or 404 for an unknown id
     }
     ```
 4. **Add the request DTO** in `Features/Promotions/Dto/`:
@@ -428,9 +429,14 @@ If/when validation becomes too complex for attributes, we'll consider FluentVali
 
 ## 11. Error handling
 
-- Throw domain-meaningful exceptions (`NotFoundException`, `FeatureDisabledException`, etc.).
-- A global exception middleware (in `Shared/`) translates them to proper HTTP responses.
-- Services return plain result types or `bool` for found/not-found flags — controllers decide the HTTP shape.
+We use the **FluentResults** Results pattern, not exceptions, for expected failures.
+
+- Services return `Result` / `Result<T>`. A failure carries an error from `Shared/Results/Errors/`:
+  `NotFoundError`, `ForbiddenError`, `DuplicateResourceError`, `ServiceUnavailableError`, `BusinessRuleError`.
+- Controllers call `.ToActionResult()` (`Shared/Extensions/ResultExtensions.cs`), which maps the first error to the
+  status code: `NotFoundError` → 404, `ForbiddenError` → 403, `DuplicateResourceError` → 409,
+  `ServiceUnavailableError` → 503, anything else → 400. Success is 200 with the value (`Result<T>`) or 204 (`Result`).
+- An empty list is a success (`Result.Ok([])`), not a `NotFoundError` — 404 is for an unknown id.
 
 ---
 
