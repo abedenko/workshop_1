@@ -9,6 +9,10 @@ LeoHR is an internal web app for HR staff (employee records, promotions, onboard
 The user base is tiny — a single company's HR team. **Don't over-engineer:** no high-load caching, no
 premature abstraction. Simple, readable code wins.
 
+**Tickets vs. these docs:** requirements change, so a ticket can contradict a rule here or in
+`LeoHR.Server/README.md`. When it does, don't pick one silently — ask whether to follow the docs or the ticket,
+and if the ticket wins, update the affected docs in the same change.
+
 ## Commands
 
 ### Full stack (local dev)
@@ -80,9 +84,12 @@ migration — see `LeoHR.Server/README.md`.
 ### Auth
 
 OIDC against Leobit IdentityServer (`test.identity.leobit.co` / `identity.leobit.co`). Client uses
-`angular-oauth2-oidc`; server uses JwtBearer (`AddLeoHRAuthentication`). Two authorization policies:
-`Policies.Default` (the default policy) and `Policies.Manage`. Controllers are `[Authorize]`; manage-only
-actions add `[Authorize(Policy = nameof(Policies.Manage))]`.
+`angular-oauth2-oidc`; server uses JwtBearer (`AddLeoHRAuthentication`). Policies live in
+`Shared/Extensions/Authentication/Policies.cs` and are registered in `Program.cs`: `Default` (the default
+policy), `Manage` / `ManageRead` / `ManageAdmin`, `OnboardingTasks` / `OnboardingWrite` / `OnboardingAdmin`,
+and `Integrations`. Controllers are `[Authorize]` (often with a feature-wide policy); an action that needs more
+adds `[Authorize(Policy = nameof(Policies.Xxx))]` — e.g. onboarding-admin-only actions use `OnboardingAdmin`,
+not the broader `OnboardingWrite`. "Same access as endpoint X" means copying X's policies and feature gate.
 
 ### Backend — Vertical Slice Architecture
 
@@ -155,4 +162,5 @@ LeoHR.Server/
 8. **Comments:** one line for a non-obvious *why*. Never describe UI behaviour.
 9. **HR-editable seed data** goes in raw SQL in a migration's `Up()`, not `HasData` (a later seed change overwrites HR's edits). `HasData` is only for read-only lists.
 10. **API dates:** a moment in time (`CreatedAt`, `UpdatedAt`, …) is a UTC `DateTime` (ISO 8601 with `Z`); the client converts it to local time for display. A calendar day (start date, due date, birthday, …) is a `DateOnly` (`"2026-11-19"`), the way the entity stores it — as a UTC timestamp it can show up as the day before.
-11. **Page lists that keep growing:** lists with no natural bound (promotions, employees, …) take a filter model derived from `BaseFilterModel` (`PageNumber`, `PageSize`) `[FromQuery]` and return `PagedResult<T>` (`Shared/Models/Filter/`). A small, bounded list (e.g. the flows of one onboarding type — a few dozen at most) returns a plain `List<T>`.
+11. **Page lists that keep growing:** lists with no natural bound (promotions, employees, …) take a filter model derived from `BaseFilterModel` (`PageNumber`, `PageSize`) `[FromQuery]` and return `PagedResult<T>` (`Shared/Models/Filter/`). A small, bounded list (e.g. the flows of one onboarding type — a few dozen at most) or one that only ever holds a handful (e.g. overdue knowledge evaluations) returns a plain `List<T>`.
+12. **"Today" is the user's date, not the server's:** the server runs in UTC, so a rule that compares a calendar day with today (overdue, in the past, …) takes the user's local date from the client as a `DateOnly` (e.g. `[FromQuery, BindRequired] DateOnly today`, sent as `"2026-11-19"`) — don't derive it from `DateTime.UtcNow`.
