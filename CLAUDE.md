@@ -154,5 +154,5 @@ LeoHR.Server/
 7. **Audited entities inherit `BaseAuditableEntity`**; never set its fields by hand.
 8. **Comments:** one line for a non-obvious *why*. Never describe UI behaviour.
 9. **HR-editable seed data** goes in raw SQL in a migration's `Up()`, not `HasData` (a later seed change overwrites HR's edits). `HasData` is only for read-only lists.
-10. **API dates are UTC `DateTime`:** every date in a response is a `DateTime` in UTC (ISO 8601 with `Z`); the client converts it to local time for display. Don't return `DateOnly`.
-11. **List endpoints are paged:** take a filter model derived from `BaseFilterModel` (`PageNumber`, `PageSize`) `[FromQuery]` and return `PagedResult<T>` (`Shared/Models/Filter/`). Never return a bare `List<T>`.
+10. **API dates:** a moment in time (`CreatedAt`, `UpdatedAt`, …) is a UTC `DateTime` (ISO 8601 with `Z`); the client converts it to local time for display. A calendar day (start date, due date, birthday, …) is a `DateOnly` (`"2026-11-19"`), the way the entity stores it — as a UTC timestamp it can show up as the day before.
+11. **Page lists that keep growing:** lists with no natural bound (promotions, employees, …) take a filter model derived from `BaseFilterModel` (`PageNumber`, `PageSize`) `[FromQuery]` and return `PagedResult<T>` (`Shared/Models/Filter/`). A small, bounded list (e.g. the flows of one onboarding type — a few dozen at most) returns a plain `List<T>`.
