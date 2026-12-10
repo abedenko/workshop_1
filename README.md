@@ -74,16 +74,37 @@ that promotion's `LevelStartDate` and on or before its reference date
 promotion precisely so a later promotion advancing the "level start" can't retroactively drop
 activities out of an earlier one.
 
-### Carry-over clones
+### Carried-over activities (`CarriedFromPromotionId`)
 
-When a promotion closes successfully with more approved points than required, the surplus is carried
-onto the next promotion as **cloned** `EmployeeActivity` rows with `CarriedFromPromotionId` set.
-These are per-promotion accounting artefacts, not activities the employee owns:
+`EmployeeActivity.CarriedFromPromotionId` is set by two writers in `PromotionActivitiesService`, and
+most code comments describe only the first:
 
-- They are excluded everywhere an employee's own activities are listed or edited — the filter is
-  `CarriedFromPromotionId == null` (see `EmployeeActivitiesService`).
+- **Carry-over clone** (`AddCarryOverAsync`). When a promotion closes with more approved points than
+  required, the surplus is copied onto the next promotion as new rows, always `Approved`. These are
+  per-promotion accounting artefacts, not activities the employee owns.
+- **Adopted pending activity** (`AdoptOrphanedAsync`). A `SelfReported` activity left on a finished
+  promotion moves to the new one and gets the field set too, so the promotion page shows it as carried
+  (`PromotionMapper` maps `IsCarriedOver` from it).
+
+What follows:
+
+- The filter `CarriedFromPromotionId == null` (the employee's own lists in `EmployeeActivitiesService`)
+  hides adopted activities as well as clones.
+- To single out clones, check the status as well: a clone is never `SelfReported` or `Planned`. Don't
+  block a write on the field alone; that blocks adopted activities too. `RevertApprovalAsync` currently
+  does this, so an adopted activity approved later can't be reverted.
 - Deleting a promotion deletes its clones, so the `ON DELETE SET NULL` foreign key can't strip
   `CarriedFromPromotionId` and turn them back into standalone activities.
+
+### Onboarding flow warnings
+
+Everything that says "this flow needs attention" uses `FlowWarnings.Build(flow, isCompleted, context)`
+with the context from `OnboardingFlowData.LoadWarningContext()`: the flows list and detail (`warnings` on
+`OnboardingFlowDto`), the Flows page banner and row icons (client, from the same `warnings`), and the
+Settings → Flow Responsible Person count (`IOnboardingFlowWarnings.CountFlowsWithWarningsAsync`). Don't
+count warnings with a separate query: the Settings count once did, skipped a warning kind and disagreed
+with the Flows banner (IPR-4047, IPR-4077). If the employee directory can't be read, flows show without
+warnings.
 
 ## Prerequisites
 

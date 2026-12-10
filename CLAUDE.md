@@ -9,6 +9,12 @@ LeoHR is an internal web app for HR staff (employee records, promotions, onboard
 The user base is tiny — a single company's HR team. **Don't over-engineer:** no high-load caching, no
 premature abstraction. Simple, readable code wins.
 
+## Memory notes are not the source of truth
+
+Saved notes (auto memory, any `memory/` files) record what was true when someone wrote them. When a note
+conflicts with a newer instruction — from the user in the session, this file or the READMEs — the newer
+instruction wins. Check a note against the code before acting on it; if it's stale, fix or remove it.
+
 ## Commands
 
 ### Full stack (local dev)
@@ -52,7 +58,14 @@ npm test                          # Angular @angular/build:unit-test runner — 
 
 A husky `pre-commit` hook runs `lint-staged` (prettier + `eslint --fix` on staged files).
 
-There is no backend test project. There are no frontend tests yet.
+Backend integration tests live in `LeoHR.Server.IntegrationTests/`:
+
+```bash
+dotnet test LeoHR.Server.IntegrationTests -p:ShouldRunNpmInstall=false   # the flag skips the client's npm install
+```
+
+Locally they start their own Postgres with Testcontainers (Docker needed). If `LEOHR_TEST_CONNECTION_STRING` is
+set, `LeoHrApiFactory` uses that database instead (that's how CI runs them). There are no frontend tests yet.
 
 ## Big-picture architecture
 
@@ -90,9 +103,9 @@ One folder per feature under `Features/`, one service per feature (methods, not 
 controllers, DTO validation via `DataAnnotations`. Slices never reference each other — see rule 3 below
 and `LeoHR.Server/README.md`.
 
-> The server README's section 11 ("throw domain-meaningful exceptions") is outdated. The codebase uses the
-> **FluentResults** Results pattern (rule 6 below): services return `Result`/`Result<T>`, controllers call
-> `.ToActionResult()` from `Shared/Extensions/ResultExtensions.cs`.
+Errors use the **FluentResults** Results pattern (rule 6 below); error types and their HTTP status codes are
+in the server README, section 11. The Employee API (caching, manager lookup) is described there too; domain
+traps (carried-over activities, flow warnings) are in the root `README.md` under "Domain model".
 
 ### Frontend structure
 
@@ -117,6 +130,12 @@ and `LeoHR.Server/README.md`.
 `dotnet publish` runs the Angular build itself (via the `.esproj` project reference) and emits the SPA into
 `wwwroot/`, so a single ASP.NET process serves both the SPA and `/api`, reverse-proxied by Nginx on EC2.
 CI fails the build on `dotnet format --verify-no-changes`.
+
+The `integration-test` job runs on every MR, `develop` and `master`; a failing test fails the pipeline. Our
+runners can't run Docker inside a job, so Postgres is a `postgres:16` job service and the job sets
+`LEOHR_TEST_CONNECTION_STRING`; don't switch to Docker-in-Docker or a mounted Docker socket (needs a runner admin
+change and gives every job control of the host). No `retry:` on the job, so a flaky test isn't hidden. The Test
+deploy doesn't wait for this job (the MR is the gate); the Production deploy does.
 
 ---
 
@@ -155,4 +174,8 @@ LeoHR.Server/
 8. **Comments:** one line for a non-obvious *why*. Never describe UI behaviour.
 9. **HR-editable seed data** goes in raw SQL in a migration's `Up()`, not `HasData` (a later seed change overwrites HR's edits). `HasData` is only for read-only lists.
 10. **API dates are UTC `DateTime`:** every date in a response is a `DateTime` in UTC (ISO 8601 with `Z`); the client converts it to local time for display. Don't return `DateOnly`.
+    Exception: a filter relative to *today* (Overdue, Due today) takes the browser's local date as `today=yyyy-MM-dd` and uses the UTC date only when it's missing (`OnboardingTaskFilterModel.Today`). Otherwise the counts disagree with the row pills, which the browser computes locally, between ~00:00 and 03:00 Kyiv time.
 11. **List endpoints are paged:** take a filter model derived from `BaseFilterModel` (`PageNumber`, `PageSize`) `[FromQuery]` and return `PagedResult<T>` (`Shared/Models/Filter/`). Never return a bare `List<T>`.
+12. **Employee data is personal data (GDPR).** Never log personal fields (names, emails) or put them in error messages; treat logging, exports and new endpoints as sensitive; flag any change that widens who can see the data. Known violation: `SmtpHttpClient` logs recipient addresses when a send fails.
+13. **409 is only for duplicates:** `DuplicateResourceError` → 409 on every endpoint; any other broken business rule is `BusinessRuleError` → 400, even look-alikes such as `OverallActiveSubmittedOnce`. Don't add another conflict/in-use error class (server README §11).
+14. **Upgrade EF Core with .NET:** when the .NET major goes up, move `Npgsql.EntityFrameworkCore.PostgreSQL`, `EFCore.NamingConventions` and `Microsoft.EntityFrameworkCore.Tools` to the matching major in the same change. A C# version ahead of EF Core breaks queries at run time with no build warning (C# 14 binds `array.Contains(x)` to a span overload EF Core 9 can't translate).
