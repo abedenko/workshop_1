@@ -412,13 +412,8 @@ Supported `eventType` values (also visible in the OpenAPI document):
 All templates live in `email_templates` and HR can edit them. To add an event type, add a value to `EmployeeEventType` and
 a row to the table above; it uses the generic `employee_event` email unless `NotificationsService` gives it its own.
 
-**The English app (`leo-english-blazor`)** sends no email itself; it reports `EnglishLevelChanged` and
-`EnglishGroupAssigned` here (decided in IPR-4091). Not verified against that repo — check it before relying on these:
-
-- It calls LeoHR once after its own save, with no retry: if LeoHR is down, that email is lost.
-- A new English email means a new event type and template in LeoHR, not code in the English app.
-- Release LeoHR first, then the English app, or its new events fail with `400`.
-- If a student says an email never came, search the LeoHR log for the failed send (`Failed to send email to ...`).
+The English app (`leo-english-blazor`) sends no email itself; how it calls this endpoint (no retry, release
+order) is in `memory/2026-10-28-english-app-emails.md`.
 
 ---
 
